@@ -1,0 +1,32 @@
+Scan to DWG - test results on the 12 layouts (11 different files, 20 pages)
+Each PDF -> DWG (AutoCAD 2004, written by the same code the browser runs) -> read back by a second,
+independent DWG reader (LibreDWG) -> drawn and compared with the PDF at 100 dpi, 1 px tolerance.
+Every DWG opened with 0 errors and every object came back.
+
+Layout               Pages  Ink found  No extra  Colour  Layers  Blocks  Inserts  Text  Notes
+WPBT                     1      99.7%     99.5%   98.4%      22      54      158   424  
+GTBT                     1      99.6%     99.5%   98.3%      21      96      303   454  4 Hindi/special-font words kept as exact letter shapes
+Hussain                  1      99.4%     99.2%   98.9%      23      63      280   414  logos/signatures traced as 1085 filled shapes; 29 Hindi/special-font words kept as exact letter shapes
+Amaravathi               1      99.9%     99.8%   98.9%      35      67      223   887  logos/signatures traced as 2590 filled shapes; 5 Hindi/special-font words kept as exact letter shapes
+Lingampalli              1      97.2%     98.1%   99.3%      25      47      118   289  logos/signatures traced as 5 filled shapes; 45 Hindi/special-font words kept as exact letter shapes
+Aespl (10 pages)        10     100.0%     99.9%   99.8%       5       0        0  2094  67 Hindi/special-font words kept as exact letter shapes
+BJU-TGA                  1      99.2%     99.2%   96.2%      18      25       65   521  3 Hindi/special-font words kept as exact letter shapes
+Chitgidda                1      99.7%     99.9%  100.0%      30       9       20     1  the PDF has no real text: writing kept as exact letter shapes
+Birrur (scan)            1      97.6%     95.9%   97.1%      23      49      289   792  scan: see note below
+Jankampet (scan)         1      96.0%     96.8%   92.6%      24      90      347   311  scan: see note below
+Santnagar (scan)         1      97.0%     98.4%   92.9%      28     200     1735   687  scan: see note below
+
+Ink found = share of the PDF's ink that the DWG draws.  No extra = share of the DWG's ink that is in the PDF.
+Colour = share of inked pixels with the same colour (the soft edges of small text count against it).
+Lowest page shown for Aespl.
+
+Scans (Birrur, Jankampet, Santnagar): lines are straightened and snapped to 0/45/90 degrees, curves
+become true ARCs/CIRCLEs, repeated symbols are BLOCKs with INSERTs, outlined triangle markers are
+closed polylines with their letter as TEXT, fills are HATCHes in their own colour per area, and
+writing read by OCR is TEXT.  Ink found / No extra are a little lower than a plain trace because
+the text is now real TEXT in a CAD font (its shapes differ from the scanned letters) and lines are
+drawn straight rather than following the scan's wobble.
+Still looks traced on the scans: the slanted track bars on Santnagar (pale streaks and a dark edge
+from the scan), some frames round labels drawn as bracket-like curves, faint yellow symbols on
+Jankampet, and OCR slips on worn labels (for example Santnagar "R-605" read as "Rreo").
+

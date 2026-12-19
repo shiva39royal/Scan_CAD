@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scan to DWG</title>
+<style>
+  :root { --ink:#1d2433; --muted:#667085; --line:#d9dee7; --accent:#1f6feb; --ok:#1a7f37; --bad:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         font-family: "Segoe UI", system-ui, -apple-system, Arial, sans-serif; color:var(--ink); background:#f4f6f9; }
+  .card { width:min(520px, 92vw); background:#fff; border:1px solid var(--line); border-radius:14px;
+          padding:32px 32px 28px; box-shadow:0 6px 24px rgba(20,30,50,.06); }
+  h1 { margin:0 0 6px; font-size:22px; font-weight:600; }
+  p.sub { margin:0 0 24px; color:var(--muted); font-size:14px; }
+  .file { display:flex; align-items:center; gap:12px; border:1.5px dashed var(--line); border-radius:10px;
+          padding:16px; margin-bottom:18px; cursor:pointer; }
+  .file:hover, .file.drag { border-color:var(--accent); background:#f5f9ff; }
+  .file span { font-size:14px; color:var(--muted); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .file span.has { color:var(--ink); font-weight:500; }
+  input[type=file] { display:none; }
+  .row { display:flex; gap:12px; }
+  button { flex:1; height:44px; border-radius:10px; border:1px solid var(--line); background:#fff; color:var(--ink);
+           font-size:15px; font-weight:600; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .bar { height:6px; background:#eef1f5; border-radius:4px; margin:22px 0 10px; overflow:hidden; visibility:hidden; }
+  .bar div { height:100%; width:0; background:var(--accent); transition:width .3s; }
+  .status { min-height:20px; font-size:14px; color:var(--muted); }
+  .status.ok { color:var(--ok); } .status.bad { color:var(--bad); }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Scan to DWG</h1>
+  <p class="sub">Upload a scanned or drawn PDF and get an AutoCAD DWG.</p>
+
+  <label class="file" id="drop">
+    <input type="file" id="pick" accept="application/pdf,.pdf">
+    <button type="button" id="upload" style="flex:none;padding:0 16px">Upload PDF</button>
+    <span id="fname">No file chosen</span>
+  </label>
+
+  <div class="row">
+    <button class="primary" id="process" disabled>Process</button>
+    <button id="export" disabled>Export as DWG</button>
+  </div>
+
+  <div class="bar" id="bar"><div></div></div>
+  <div class="status" id="status"></div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let file = null, job = null, dwgBlob = null, worker = null;
+
+function setStatus(text, kind) { const s = $('status'); s.textContent = text; s.className = 'status ' + (kind || ''); }
+function setBar(pct) { $('bar').style.visibility = pct == null ? 'hidden' : 'visible'; $('bar').firstElementChild.style.width = (pct || 0) + '%'; }
+
+function choose(f) {
+  if (!f) return;
+  if (!/\.pdf$/i.test(f.name)) { setStatus('Please choose a PDF file.', 'bad'); return; }
+  file = f; job = null; dwgBlob = null;
+  $('fname').textContent = f.name; $('fname').className = 'has';
+  $('process').disabled = false; $('export').disabled = true;
+  setStatus(''); setBar(null);
+}
+$('upload').onclick = (e) => { e.preventDefault(); $('pick').click(); };
+$('pick').onchange = () => choose($('pick').files[0]);
+const drop = $('drop');
+drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('drag'); };
+drop.ondragleave = () => drop.classList.remove('drag');
+drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('drag'); choose(e.dataTransfer.files[0]); };
+
+$('process').onclick = async () => {
+  if (!file) return;
+  $('process').disabled = true; $('export').disabled = true; dwgBlob = null;
+  setStatus('Uploading…'); setBar(2);
+  const fd = new FormData(); fd.append('file', file);
+  let r = await fetch('/api/process', { method: 'POST', body: fd }).catch(() => null);
+  if (!r || !r.ok) { const m = r ? (await r.json().catch(() => ({}))).detail : null;
+    setStatus(m || 'Upload failed.', 'bad'); setBar(null); $('process').disabled = false; return; }
+  job = (await r.json()).job;
+  poll();
+};
+
+async function poll() {
+  const r = await fetch('/api/jobs/' + job).catch(() => null);
+  if (!r || !r.ok) { setTimeout(poll, 1500); return; }
+  const s = await r.json();
+  if (s.state === 'working') { setStatus('Processing… ' + (s.message || '')); setBar(Math.max(4, s.progress * 0.8)); setTimeout(poll, 800); return; }
+  if (s.state === 'error') { setStatus(s.message, 'bad'); setBar(null); $('process').disabled = false; return; }
+  setStatus('Writing DWG…'); setBar(85);
+  makeDwg(s);
+}
+
+async function makeDwg(s) {
+  const r = await fetch('/api/jobs/' + job + '/drawing.dxf');
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (!worker) worker = new Worker('worker.js');
+  worker.onmessage = (e) => {
+    const m = e.data;
+    $('process').disabled = false;
+    if (m.error) { setStatus('Could not write the DWG: ' + m.error, 'bad'); setBar(null); return; }
+    dwgBlob = new Blob([m.dwg], { type: 'application/acad' });
+    $('export').disabled = false; setBar(100);
+    setStatus(m.ok ? `Done. ${s.pages} page(s), ${m.objects.toLocaleString()} objects, DWG checked.`
+                   : 'Done, but the DWG check found a difference. Please try again.', m.ok ? 'ok' : 'bad');
+  };
+  worker.postMessage(bytes, [bytes.buffer]);
+}
+
+$('export').onclick = () => {
+  if (!dwgBlob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(dwgBlob);
+  a.download = file.name.replace(/\.pdf$/i, '') + '.dwg';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+};
+</script>
+</body>
+</html>
